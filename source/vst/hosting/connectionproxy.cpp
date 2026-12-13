@@ -76,13 +76,12 @@ tresult PLUGIN_API ConnectionProxy::notify (IMessage* message)
 {
 	if (dstConnection)
 	{
-		// We discard the message if we are not in the UI main thread
+		// Deliver immediately on the UI thread, otherwise queue one owning reference.
 		if (threadChecker && threadChecker->test ())
 			return dstConnection->notify (message);
 
 		if (message)
 		{
-			message->addRef ();
 			{
 				std::lock_guard<std::mutex> lock (pendingMutex);
 				if (pendingMessages.size () >= kMaxPendingMessages)

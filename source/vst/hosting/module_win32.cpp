@@ -282,7 +282,7 @@ bool openVST3Package (const filesystem::path& p, const char* archString,
 	path /= "Contents";
 	path /= archString;
 	path /= p.filename ();
-	const std::wstring wString = path.generic_wstring ();
+	const auto wString = nativeLibraryPath (path);
 	auto hFile = CreateFileW (reinterpret_cast<LPCWSTR> (wString.data ()), GENERIC_READ,
 	                          FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
 	if (hFile != INVALID_HANDLE_VALUE)
@@ -536,24 +536,17 @@ void findModules (const filesystem::path& path, Module::PathList& pathList)
 }
 
 //------------------------------------------------------------------------
-Optional<filesystem::path> getContentsDirectoryFromModuleExecutablePath (
-    const std::string& modulePath)
+Optional<filesystem::path> getContentsDirectory (const std::string& modulePath)
 {
-	// filesystem::u8path is deprecated in C++20
-#if SMTG_CPP20
-	filesystem::path path (modulePath);
-#else
-	filesystem::path path = filesystem::u8path (modulePath);
-#endif // SMTG_CPP20
+	const filesystem::path module (Steinberg::Vst::StringConvert::convert (modulePath));
+	auto parent = module.parent_path ();
+	if (parent.filename () == architectureString && parent.parent_path ().filename () == "Contents")
+		return Optional<filesystem::path> {parent.parent_path ()};
 
-	path = path.parent_path ();
-	if (path.filename () != architectureString)
+	filesystem::path executable;
+	if (!checkVST3Package (module, &executable))
 		return {};
-	path = path.parent_path ();
-	if (path.filename () != "Contents")
-		return {};
-
-	return Optional<filesystem::path> {std::move (path)};
+	return Optional<filesystem::path> {executable.parent_path ().parent_path ()};
 }
 
 //------------------------------------------------------------------------
@@ -636,24 +629,17 @@ Module::PathList Module::getModulePaths ()
 //------------------------------------------------------------------------
 Optional<std::string> Module::getModuleInfoPath (const std::string& modulePath)
 {
-	auto path = getContentsDirectoryFromModuleExecutablePath (modulePath);
+	auto path = getContentsDirectory (modulePath);
 	if (!path)
-	{
-		filesystem::path p;
-		if (!checkVST3Package ({modulePath}, &p))
-			return {};
-		p = p.parent_path ();
-		p = p.parent_path ();
-		path = Optional<filesystem::path> {p};
-	}
+		return {};
 
 	*path /= "Resources";
 	*path /= "moduleinfo.json";
 
 	std::error_code ec;
-	if (filesystem::exists (*path, ec))
+	if (filesystem::exists (filesystem::path (nativeLibraryPath (*path)), ec))
 	{
-		return {path->generic_string ()};
+		return {Steinberg::Vst::StringConvert::convert (path->generic_u16string ())};
 	}
 	return {};
 }
@@ -663,33 +649,21 @@ bool Module::validateBundleStructure (const std::string& modulePath, std::string
 {
 	try
 	{
-		auto path = getContentsDirectoryFromModuleExecutablePath (modulePath);
+		auto path = getContentsDirectory (modulePath);
 		if (!path)
 		{
-			filesystem::path p;
-			if (!checkVST3Package ({modulePath}, &p))
-			{
-				errorDescription = "Not a bundle: '" + modulePath + "'.";
-				return false;
-			}
-			p = p.parent_path ();
-			p = p.parent_path ();
-			path = Optional<filesystem::path> {p};
-		}
-		if (path->filename () != "Contents")
-		{
-			errorDescription = "Unexpected directory name, should be 'Contents' but is '" +
-			                   path->filename ().string () + "'.";
+			errorDescription = "Not a bundle: '" + modulePath + "'.";
 			return false;
 		}
+
 		auto bundlePath = path->parent_path ();
 		*path /= architectureString;
 		*path /= bundlePath.filename ();
 		std::error_code ec;
-		if (filesystem::exists (*path, ec) == false)
+		if (filesystem::exists (filesystem::path (nativeLibraryPath (*path)), ec) == false)
 		{
 			errorDescription = "Shared library name is not equal to bundle folder name. Must be '" +
-			                   bundlePath.filename ().string () + "'.";
+			                   Steinberg::Vst::StringConvert::convert (bundlePath.filename ().u16string ()) + "'.";
 			return false;
 		}
 		return true;
@@ -705,22 +679,15 @@ bool Module::validateBundleStructure (const std::string& modulePath, std::string
 Module::SnapshotList Module::getSnapshots (const std::string& modulePath)
 {
 	SnapshotList result;
-	auto path = getContentsDirectoryFromModuleExecutablePath (modulePath);
+	auto path = getContentsDirectory (modulePath);
 	if (!path)
-	{
-		filesystem::path p;
-		if (!checkVST3Package ({modulePath}, &p))
-			return result;
-		p = p.parent_path ();
-		p = p.parent_path ();
-		path = Optional<filesystem::path> (p);
-	}
+		return result;
 
 	*path /= "Resources";
 	*path /= "Snapshots";
 
 	std::error_code ec;
-	if (filesystem::exists (*path, ec) == false)
+	if (filesystem::exists (filesystem::path (nativeLibraryPath (*path)), ec) == false)
 		return result;
 
 	PathList pngList;

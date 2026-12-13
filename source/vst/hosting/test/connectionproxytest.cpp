@@ -20,10 +20,6 @@
 #include "public.sdk/source/vst/hosting/hostclasses.h"
 #include "public.sdk/source/vst/utility/testing.h"
 
-#include <atomic>
-#include <condition_variable>
-#include <mutex>
-#include <optional>
 #include <thread>
 
 //------------------------------------------------------------------------
@@ -32,7 +28,7 @@ namespace Vst {
 namespace {
 
 //------------------------------------------------------------------------
-class ConnectionPoint : public IConnectionPoint
+class ConnectionPoint final : public IConnectionPoint
 {
 public:
 	tresult PLUGIN_API connect (IConnectionPoint* inOther) override
@@ -54,13 +50,14 @@ public:
 		return kResultTrue;
 	}
 
-	tresult PLUGIN_API queryInterface (const TUID, void**) override { return kNotImplemented; }
-	uint32 PLUGIN_API addRef () override { return 100; }
-	uint32 PLUGIN_API release () override { return 100; }
+	ConnectionPoint () { FUNKNOWN_CTOR }
+	DECLARE_FUNKNOWN_METHODS
 
 	IConnectionPoint* other {nullptr};
 	bool messageReceived {false};
 };
+
+IMPLEMENT_FUNKNOWN_METHODS (ConnectionPoint, IConnectionPoint, IConnectionPoint::iid)
 
 //------------------------------------------------------------------------
 ModuleInitializer ConnectionProxyTests ([] () {
@@ -94,30 +91,26 @@ ModuleInitializer ConnectionProxyTests ([] () {
 		return true;
 	});
 	registerTest (TestSuiteName, STR ("Send message on 2nd thread"), [] (ITestResult* testResult) {
-		ConnectionPoint cp1;
-		ConnectionPoint cp2;
-		ConnectionProxy proxy (&cp1);
-		EXPECT_EQ (proxy.connect (&cp2), kResultTrue);
-		EXPECT_FALSE (cp2.messageReceived);
+		// The macOS main queue may hold the proxy beyond the lifetime of this test.
+		auto source = owned (new ConnectionPoint);
+		auto destination = owned (new ConnectionPoint);
+		auto proxy = owned (new ConnectionProxy (source));
+		auto message = owned (new HostMessage);
+		EXPECT_EQ (proxy->connect (destination), kResultTrue);
 
-		std::condition_variable cv;
-		std::mutex m;
-		std::optional<tresult> notifyResult;
-
-		std::thread thread ([&] () {
-			HostMessage msg;
-			{
-				const std::scoped_lock sl (m);
-				notifyResult = proxy.notify (&msg);
-			}
-			cv.notify_one ();
-		});
-
-		std::unique_lock ul (m);
-		cv.wait (ul, [&] { return notifyResult.has_value (); });
-		EXPECT_NE (*notifyResult, kResultTrue);
-		EXPECT_FALSE (cp2.messageReceived);
-		thread.join ();
+		tresult result = kResultFalse;
+		std::thread sender ([&] { result = proxy->notify (message); });
+		sender.join ();
+		EXPECT_EQ (result, kResultTrue);
+		EXPECT_FALSE (destination->messageReceived);
+		proxy->flushPending ();
+		EXPECT_TRUE (destination->messageReceived);
+		destination->messageReceived = false;
+		proxy->flushPending ();
+		EXPECT_FALSE (destination->messageReceived);
+		message->addRef ();
+		EXPECT_EQ (message->release (), 1u);
+		EXPECT_TRUE (proxy->disconnect ());
 		return true;
 	});
 });

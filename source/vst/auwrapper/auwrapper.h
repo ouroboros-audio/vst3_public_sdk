@@ -274,6 +274,8 @@ protected:
 #endif
 
 private:
+	void ctor ();
+	void dtor ();
 	void buildUnitInfos (IUnitInfo* unitInfoController, UnitInfoMap& units) const;
 	void updateMidiMappingCache ();
 
