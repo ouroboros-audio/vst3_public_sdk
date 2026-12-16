@@ -18,11 +18,13 @@
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
 
 #import "aucocoaview.h"
-#import "auwrapper.h"
+#import "base/source/fobject.h"
 #import "public.sdk/source/vst/utility/objcclassbuilder.h"
 #import "pluginterfaces/base/funknownimpl.h"
 #import "pluginterfaces/gui/iplugview.h"
 #import "pluginterfaces/vst/ivsteditcontroller.h"
+#import <AudioToolbox/AudioToolbox.h>
+#import <Cocoa/Cocoa.h>
 
 //------------------------------------------------------------------------
 @interface NSObject (SMTG_AUView)
@@ -33,6 +35,14 @@
 
 //------------------------------------------------------------------------
 namespace Steinberg {
+namespace Vst {
+
+Class getAUCocoaViewClass ()
+{
+	return [SMTG_AUCocoaUIBase_CLASS_NAME class];
+}
+
+} // namespace Vst
 namespace {
 
 //------------------------------------------------------------------------

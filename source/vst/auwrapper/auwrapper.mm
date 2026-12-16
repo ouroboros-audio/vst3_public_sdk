@@ -26,7 +26,6 @@ Things to do :
 
 #include "auwrapper.h"
 #include "NSDataIBStream.h"
-#include "aucocoaview.h"
 #include "public.sdk/source/vst/hosting/eventlist.h"
 #include "public.sdk/source/vst/hosting/hostclasses.h"
 #include "public.sdk/source/vst/hosting/parameterchanges.h"
@@ -60,9 +59,6 @@ Things to do :
 using CAMutex = ausdk::AUMutex;
 #endif
 
-
-#define SMTG_MAKE_STRING_PRIVATE_DONT_USE(x) #x
-#define SMTG_MAKE_STRING(x) SMTG_MAKE_STRING_PRIVATE_DONT_USE (x)
 
 typedef bool (*bundleEntryPtr) (CFBundleRef);
 typedef bool (*bundleExitPtr) (void);
@@ -210,6 +206,9 @@ bool executeOnMainThreadSync (CAMutex* mtx, Proc p)
 }
 
 namespace Vst {
+
+// Only the view translation unit needs the plug-in-specific Objective-C class name.
+Class getAUCocoaViewClass ();
 
 //------------------------------------------------------------------------
 struct AUWrapper::MIDIOutputCallbackHelper
@@ -2067,11 +2066,10 @@ ComponentResult AUWrapper::GetProperty (AudioUnitPropertyID inID, AudioUnitScope
 		{
 			AutoreleasePool ap;
 
+			const auto viewClass = getAUCocoaViewClass ();
 			CFStringRef className = (CFStringRef)[[NSString alloc]
-			    initWithCString:SMTG_MAKE_STRING (SMTG_AUCocoaUIBase_CLASS_NAME)
-			           encoding:NSUTF8StringEncoding];
-			const char* image = class_getImageName (
-			    objc_getClass (SMTG_MAKE_STRING (SMTG_AUCocoaUIBase_CLASS_NAME)));
+			    initWithCString:class_getName (viewClass) encoding:NSUTF8StringEncoding];
+			const char* image = class_getImageName (viewClass);
 			CFBundleRef bundle = GetBundleFromExecutable (image);
 			CFURLRef url = CFBundleCopyBundleURL (bundle);
 			CFRelease (bundle);
